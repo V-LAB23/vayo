@@ -193,13 +193,13 @@
       background-color: var(--white);
     }
   </style>
-<link rel="icon" href="vayo.svg"><link rel="stylesheet" href="vayo.css"></head>
+<link rel="icon" href="vayo.svg"><link rel="stylesheet" href="vayo.css"><style>#goTrip{display:inline-flex;align-items:center;gap:6px;position:relative}#goTrip img{width:22px;height:22px}#pullTrip[hidden]{display:none!important}#pullTrip{font-size:12px!important}#goTrip.remind:after{content:"";position:absolute;right:-4px;top:-4px;width:13px;height:13px;border:2px solid white;border-radius:50%;background:#e32239} @media(prefers-reduced-motion:no-preference){#goTrip.remind{animation:pulseTrip 1.65s infinite}@keyframes pulseTrip{50%{box-shadow:0 0 0 6px #ffdf6288}}}#bar{flex-wrap:wrap}#bar #goTrip,#bar #pullTrip{padding:8px 10px}@media(max-width:1160px){#bar>span{display:none}}</style></head>
 <body class="min-h-screen flex flex-col">
 
   <!-- STICKY HEADER -->
 <div id="bar"><img src="vayo.svg" alt=""><b>VAYO</b><span>Generator SPPD</span>
 <button onclick="resetAppState()" title="Reset sesi" aria-label="Reset sesi"><i data-lucide="rotate-ccw"></i></button><button onclick="openSettingsModal('master')" title="Pengaturan"><i data-lucide="settings"></i> <span>Setelan</span></button>
-<button onclick="outputMenu(false)"><i data-lucide="download"></i> Unduh PDF</button>
+<button id="pullTrip" hidden>SPT terakhir</button><button id="goTrip"><img src="nara.svg" alt="">NARA</button><button onclick="outputMenu(false)"><i data-lucide="download"></i> Unduh PDF</button>
 <button onclick="outputMenu(true)"><i data-lucide="printer"></i> Cetak</button></div>
 <dialog id="out"><form method="dialog"><button style="float:right;padding:4px 10px" aria-label="Tutup">✕</button></form><h2></h2>
 <button onclick="runOutput('BLANK_MASTER')">Kosongan<small>Formulir asli untuk dicap</small></button>
@@ -2176,7 +2176,7 @@
           <i data-lucide="printer" class="w-4 h-4"></i>
           <h3 id="pw-modal-title" class="text-xs sm:text-sm font-extrabold">Cetak isian saja</h3>
         </div>
-        <button type="button" onclick="closePrintWorkflowModal()" class="nb-btn nb-btn-sm p-1 bg-white">✕</button>
+        <button type="button" onclick="closePrintWorkflowModal();window.tripOutput?.()" class="nb-btn nb-btn-sm p-1 bg-white">✕</button>
       </div>
       <div class="p-4 space-y-3 text-xs">
         <!-- Ringkasan Parameter Cetak -->
@@ -2919,7 +2919,15 @@
       // ==========================================================================
       window.setActiveStep = async function (stepNumber) {
         const step = Math.max(1, Math.min(4, Number(stepNumber) || 1));
-        vStep(step,AppState.activeStep);AppState.activeStep = step;
+        if(step===2 && AppState.travelData.syncedFromSptSignature===buildSptSyncSignature(AppState.sptData.extracted)){
+ const t=AppState.travelData,e=AppState.sptData.extracted;
+ for(const [k,value] of Object.entries({nomorSpt:t.nomorSpt,tanggalSpt:t.tanggalSpt,tanggalMulai:t.tanggalBerangkat,tanggalSelesai:t.tanggalKembali,lokasiTujuan:t.tempatTujuan,uraianPenugasan:t.maksudPerjalanan})){
+ if(value!==e[k].value)e[k]={value:value||'',source:'MANUAL'};
+ }
+ e.pelaksana=[{...e.pelaksana[0],...t.pelaksanaUtama},...t.pengikut.slice(0,Math.max(0,AppState.pelaksanaCount-1)).map((p,i)=>({...e.pelaksana[i+1],nama:p.nama,nip:p.nipNik,keterangan:p.keterangan,jabatan:p.keterangan||e.pelaksana[i+1]?.jabatan||'',pangkatGol:e.pelaksana[i+1]?.pangkatGol||''}))];
+ t.syncedFromSptSignature=buildSptSyncSignature(e);renderSptMappingUI()
+}
+vStep(step,AppState.activeStep);AppState.activeStep = step;
 
         const stepColors = {
           1: 'bg-mustard',
@@ -6262,7 +6270,7 @@
         printFrame.onload = () => {
           try {
             printFrame.contentWindow.focus();
-            printFrame.contentWindow.print();
+            printFrame.contentWindow.print(); if(!fallbackFileName.startsWith('SPPD_Calibration_Test_'))window.tripOutput?.();
           } catch (_) {
             const win = window.open(blobUrl, '_blank');
             if (!win) {
@@ -6366,7 +6374,7 @@
           a.href = url;
           a.download = fileName;
           document.body.appendChild(a);
-          a.click();
+          a.click(); window.tripOutput?.();
           document.body.removeChild(a);
           setTimeout(() => URL.revokeObjectURL(url), 15000);
 
@@ -6454,7 +6462,7 @@
       window.openPreparedPrintPdfInTab = function () {
         const job = AppState.preparedPrintJob;
         if (!job || !job.blobUrl) return;
-        const win = window.open(job.blobUrl, '_blank');
+        const win = window.open(job.blobUrl, '_blank'); if(win)window.tripOutput?.();
         if (!win) {
           downloadPreparedPrintPdf();
         }
@@ -6467,7 +6475,7 @@
         a.href = job.blobUrl;
         a.download = job.fileName;
         document.body.appendChild(a);
-        a.click();
+        a.click(); window.tripOutput?.();
         document.body.removeChild(a);
         showToast('PDF Diunduh', `${job.fileName} diunduh untuk dicetak melalui PDF Viewer.`, 'success');
       };
@@ -10619,6 +10627,79 @@
       // ==========================================================================
       // BOOTSTRAP & INITIALIZATION
       // ==========================================================================
+function connectTrip(me,read,load){
+ const other=me==='NARA'?'VAYO':'NARA',key='arc.perdin.v1',btn=document.getElementById('goTrip'),pull=document.getElementById('pullTrip');
+ const equivalent=(a,b)=>JSON.stringify({...a,people:a.people.map(p=>[p.nama,p.nip])})===JSON.stringify({...b,people:b.people.map(p=>[p.nama,p.nip])});
+ const get=()=>{try{const s=JSON.parse(localStorage.getItem(key));return s?.v===1&&Array.isArray(s.data.people)?s:null}catch{return null}};
+ let rev='',id='',base='';
+ const identity=d=>d.no.trim().toUpperCase().replace(/\s/g,'');
+ function display(){
+  const s=get(),active=s&&(!rev||s.rev===rev)&&s.from===me&&s.done[me]&&!s.done[other]&&!s.seen;
+  btn.classList.toggle('remind',!!active);
+  btn.title=active?'Lanjutkan ke '+other:'Buka '+other+' dengan data saat ini';
+  pull.hidden=!s;pull.textContent=s?(rev&&rev!==s.rev?'Periksa pembaruan':'SPT terakhir'):'';
+  pull.title=s?'Dari '+s.from+' • '+new Date(s.time).toLocaleString('id-ID'):'';
+ }
+ function use(s){
+  load(s.data);id=identity(s.data);rev=s.rev;base=JSON.stringify(read());display()
+ }
+ pull.onclick=()=>{
+  const s=get();if(!s)return;
+  if(confirm('Muat data terakhir dari '+s.from+'?\n'+s.data.no+' • '+s.data.to+'\n'+new Date(s.time).toLocaleString('id-ID')+'\nIsian SPT saat ini akan diganti.')){
+   if(id&&id!==identity(s.data)||!id){location.hash='trip='+s.rev;location.reload()}else use(s)
+  }
+ };
+ function save(output){
+  const d=read();if(!d.no.trim()||!d.people.some(p=>p.nama.trim()))return null;
+  const old=get(),kid=identity(d),same=old&&kid===identity(old.data);
+  if(same&&old.rev!==rev&&!equivalent(d,old.data)){
+   if(base===JSON.stringify(d)&&!output)return old;
+   if(!confirm('Ada versi lain untuk SPT ini dari '+old.from+' ('+new Date(old.time).toLocaleString('id-ID')+'). Timpa dengan isian di layar ini? Pilih Batal untuk memeriksa SPT terakhir.'))return false;
+  }
+  const done=same&&equivalent(d,old.data)?{...old.done}:{};
+  if(output)done[me]=true;
+  const s={v:1,data:d,from:me,time:Date.now(),rev:Date.now().toString(36)+Math.random().toString(36).slice(2),done,seen:!output};
+  localStorage.setItem(key,JSON.stringify(s));rev=s.rev;id=kid;base=JSON.stringify(d);display();return s
+ }
+ btn.onclick=()=>{
+  try{
+   const pending=get();
+   if(!rev&&pending?.from===me&&!pending.seen&&!read().no){localStorage.setItem(key,JSON.stringify({...pending,seen:true}));display();window.open(new URL('../'+other+'/#trip='+pending.rev,location.href).href,'_blank','noopener');return}
+   const s=save(false);if(s===false)return;
+   if(!s&&!confirm('Nomor SPT atau nama belum terisi. Buka '+other+' tanpa data?'))return;
+   const u=new URL('../'+other+'/',location.href);if(s)u.hash='trip='+s.rev;
+   window.open(u.href,'_blank','noopener');
+  }catch(e){alert('Gagal meneruskan data. '+e.message)}
+ };
+ window.tripOutput=()=>{try{if(!save(true))return;display()}catch(e){alert('Pengingat gagal disimpan. '+e.message)}};
+ addEventListener('storage',e=>{if(e.key===key)display()});
+ const s=get(),hash=location.hash.slice(1);
+ if(hash.startsWith('trip=')){
+  if(s&&hash==='trip='+s.rev)use(s);else alert('Data sudah berubah atau tidak tersedia. Cek SPT terakhir pada browser yang sama.');
+  history.replaceState(null,'',location.pathname+location.search)
+ }
+ display()
+ const clear=document.createElement('button');clear.id='forgetTrip';clear.title='Hapus SPT terakhir dari penyimpanan bersama';clear.textContent='×';clear.style.cssText='padding:4px 9px;font-size:16px';pull.after(clear);
+ const sync=()=>{clear.style.display=pull.hidden?'none':''};
+ new MutationObserver(sync).observe(pull,{attributes:true,attributeFilter:['hidden']});sync();
+ clear.onclick=()=>{if(confirm('Hapus SPT terakhir dari penyimpanan bersama di browser ini? Form yang terbuka tidak berubah.')){localStorage.removeItem(key);display()}}
+}
+function connectV(){
+ connectTrip('VAYO',()=>{
+ const t=AppState.travelData,e=AppState.sptData.extracted;
+ const live=t.syncedFromSptSignature===buildSptSyncSignature(e);
+ const val=k=>e[k]?.value||'';
+ const people=live?[t.pelaksanaUtama,...t.pengikut.slice(0,Math.max(0,AppState.pelaksanaCount-1)),...e.pelaksana.slice(5)]:e.pelaksana;
+ const start=live?t.tanggalBerangkat:parseIndoDateToIso(val('tanggalMulai')),end=live?t.tanggalKembali:parseIndoDateToIso(val('tanggalSelesai'));
+ return {no:live?t.nomorSpt:val('nomorSpt'),issued:live?t.tanggalSpt:val('tanggalSpt'),start,end:end||start,to:live?t.tempatTujuan:val('lokasiTujuan'),purpose:live?t.maksudPerjalanan:val('uraianPenugasan'),people:[...people,...(e.overflowPelaksana||[])].filter(p=>p?.nama?.trim()).map((p,i)=>({nama:p.nama,nip:p.nip??p.nipNik??'',pangkatGol:p.pangkatGol??e.pelaksana[i]?.pangkatGol??'',jabatan:p.jabatan??p.keterangan??'',keterangan:p.keterangan??''}))}
+ },d=>{
+ resetSptExtractionState();const e=AppState.sptData.extracted;
+ for(const [k,value] of Object.entries({nomorSpt:d.no,tanggalSpt:d.issued,tanggalMulai:d.start,tanggalSelesai:d.end,lokasiTujuan:d.to,uraianPenugasan:d.purpose}))e[k]={value:value||'',source:value?'MANUAL':'MISSING'};
+ e.overflowPelaksana=d.people.slice(5);e.pelaksana=d.people.slice(0,5).map(p=>({...p,source:'MANUAL'}));syncPelaksanaCountFromSpt(e.pelaksana.length);
+ syncTravelDataFromStep2(true);renderSptMappingUI();setActiveStep(2);
+ if(d.people.length>5)alert('SPT memuat lebih dari 5 orang. Periksa kapasitas formulir VAYO sebelum mencetak.');
+ })
+}
       async function bootstrapApplication() {
         try {
           if (window.lucide) {
@@ -10732,7 +10813,7 @@
 
         await setActiveStep(1);
         updateAllUI();
-        settingsBootReady = true;vReady();document.body.dataset.ready='yes';
+        settingsBootReady = true;vReady();document.body.dataset.ready='yes'; connectV();
         if(GAS_CENTRAL && !central.initialized)showToast('Inisialisasi admin','Impor kedua master, DB pegawai dan backup Settings Canvas, lalu klik Simpan pada footer Settings.','warning');
 
         let resizeTimer = null;
