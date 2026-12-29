@@ -10664,10 +10664,10 @@ function connectTrip(me,read,load){
  btn.onclick=()=>{
   try{
    const pending=get();
-   if(!rev&&pending?.from===me&&!pending.seen&&!read().no){localStorage.setItem(key,JSON.stringify({...pending,seen:true}));display();window.open(new URL('../'+other+'/#trip='+pending.rev,location.href).href,'_blank','noopener');return}
+   if(!rev&&pending?.from===me&&!pending.seen&&!read().no){localStorage.setItem(key,JSON.stringify({...pending,seen:true}));display();window.open(new URL('../nara/#trip='+pending.rev,location.href).href,'_blank','noopener');return}
    const s=save(false);if(s===false)return;
    if(!s&&!confirm('Nomor SPT atau nama belum terisi. Buka '+other+' tanpa data?'))return;
-   const u=new URL('../'+other+'/',location.href);if(s)u.hash='trip='+s.rev;
+   const u=new URL('../nara/',location.href);if(s)u.hash='trip='+s.rev;
    window.open(u.href,'_blank','noopener');
   }catch(e){alert('Gagal meneruskan data. '+e.message)}
  };
