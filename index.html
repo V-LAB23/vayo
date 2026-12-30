@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VAYO • Generator SPPD — Office Toolkit Modul 03 | Setda Prov. Jawa Tengah</title>
+  <title>VAYO • Generator SPPD 1.2 — Office Toolkit Modul 03 | Setda Prov. Jawa Tengah</title>
 
   <!-- Google Fonts: Plus Jakarta Sans & Space Mono -->
   
@@ -303,7 +303,8 @@
       <section class="w-full lg:w-[38%] flex flex-col gap-3.5 shrink-0">
 
         <div id="headline"><div><h2 id="vtitle">Cetak kosongan</h2><p id="vdesc"></p></div><img src="vayo.svg" alt=""></div>
-<label id="setup" class="package">Impor VAYO-Privat.json<input hidden type="file" accept=".json" onchange="importPack(this)"></label>
+<div hidden id="officeStatus" role="status" style="background:#fff2b8;padding:12px;border-radius:12px;font-weight:700"></div>
+<label id="setup" class="package">Gunakan tautan biro atau impor VAYO-Privat.json<input hidden type="file" accept=".json" onchange="importPack(this)"></label>
 <!-- STEP 1 PANEL: CETAK SPPD KOSONG -->
         <div id="panel-step-1" class="flex flex-col gap-3.5">
 
@@ -10700,7 +10701,54 @@ function connectV(){
  if(d.people.length>5)alert('SPT memuat lebih dari 5 orang. Periksa kapasitas formulir VAYO sebelum mencetak.');
  })
 }
-      async function bootstrapApplication() {
+      async function installOfficePack(){
+ const params=new URLSearchParams(location.hash.slice(1)), secret=params.get('biro');
+ if(!secret)return;
+ const note=document.getElementById('officeStatus');
+ note.hidden=false;note.textContent='Menyiapkan master biro A4 dan F4…';
+ try{
+  const known=await loadAllMastersFromDB();
+  if(!['A4','F4'].every(f=>known.some(m=>m.format===f&&m.arrayBuffer?.byteLength))){
+   if(!/^[A-Za-z0-9_-]{43}$/.test(secret))throw Error('Tautan biro tidak lengkap.');
+   const key=await crypto.subtle.importKey('raw',base64ToBuffer(secret.replace(/-/g,'+').replace(/_/g,'/')+'='),'AES-GCM',false,['decrypt']);
+   const r=await fetch('./vayo-biro-v12.bin',{cache:'no-store',signal:AbortSignal.timeout(30000)});
+   if(!r.ok)throw Error('File vayo-biro-v12.bin belum tersedia.');
+   const bytes=new Uint8Array(await r.arrayBuffer());
+   const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},key,bytes.slice(12));
+   const j=JSON.parse(new TextDecoder().decode(plain)),fresh={};
+   for(const format of ['A4','F4']){
+    const arrayBuffer=base64ToBuffer(j.pdf[format]),geometry=await inspectMasterPdfGeometry(arrayBuffer),fingerprint=await computePdfFingerprint(arrayBuffer,geometry);
+    if(fingerprint!==j.coordinateProfiles[format].masterFingerprint)throw Error('Master dan mapping tidak cocok.');
+    fresh[format]={format,arrayBuffer,geometry,fingerprint,fileName:'MASTER SPPD '+format+'.pdf',fileSize:arrayBuffer.byteLength,uploadedAt:new Date().toISOString()};
+   }
+   delete j.pdf;delete j.module;delete j.exportedAt;
+   const db=await openDatabase();
+   await new Promise((resolve,reject)=>{
+    const tx=db.transaction([STORE_SETTINGS,STORE_MASTERS],'readwrite'),ms=tx.objectStore(STORE_MASTERS),ss=tx.objectStore(STORE_SETTINGS);
+    tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Gagal menyimpan paket.'));
+    const old=ms.getAll(),settings=ss.get('centralized_settings_v1');
+    settings.onsuccess=()=>{
+     const prev=settings.result||{},cfg={...j,...prev,key:'centralized_settings_v1',updatedAt:new Date().toISOString(),coordinateProfiles:{...prev.coordinateProfiles}};
+     for(const f of ['A4','F4']){
+      const m=old.result.find(x=>x.format===f&&x.arrayBuffer?.byteLength);
+      if(!m)ms.put(fresh[f]);
+      const p=cfg.coordinateProfiles[f];
+      if((!m||m.fingerprint===fresh[f].fingerprint)&&!p?.calibrated&&!p?.updatedAt&&!Object.values(p?.fields||{}).some(x=>x.xMm!=null||x.yMm!=null||x.printEnabled))cfg.coordinateProfiles[f]=j.coordinateProfiles[f];
+     }
+     ss.put(cfg);
+    };
+   });
+   db.close();
+  }
+  note.hidden=true;
+  params.delete('biro');history.replaceState(null,'',location.pathname+location.search+(params.size?'#'+params:''));
+ }catch(e){
+  note.textContent='Master otomatis belum siap. '+(e.name==='OperationError'?'Periksa kecocokan tautan biro dan paket.':e.message)+' Buka kembali tautan biro untuk mencoba lagi.';
+ }
+}
+
+async function bootstrapApplication() {
+        await installOfficePack();
         try {
           if (window.lucide) {
             window.lucide.createIcons();
